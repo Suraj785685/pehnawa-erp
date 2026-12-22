@@ -609,6 +609,7 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
       <input id="salesQty" type="number" placeholder="Quantity">
       <input id="salesRate" type="number" placeholder="Sale Rate">
       <input id="salesGST" type="number" placeholder="GST %">
+      <select id="salesGSTMode"><option value="exclusive">GST Exclusive</option><option value="inclusive">GST Inclusive</option></select>
     </div>
     <button class="primary" id="addSalesItem">＋ Add Item</button>
     <div id="salesItems">No items added.</div>
@@ -667,6 +668,7 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
       <input id="purchaseQty" type="number" placeholder="Quantity">
       <input id="purchaseRate" type="number" placeholder="Purchase Rate">
       <input id="purchaseGST" type="number" placeholder="GST %">
+      <select id="purchaseGSTMode"><option value="exclusive">GST Exclusive</option><option value="inclusive">GST Inclusive</option></select>
     </div>
     <button class="primary" id="addPurchaseItem">＋ Add Item</button>
     <div id="purchaseItems" style="margin-top:15px">No items added.</div>
@@ -1657,6 +1659,13 @@ try {
 
 let purchaseCart = [];
 
+document.getElementById("purchaseGSTMode").addEventListener("change", () => {
+  if (purchaseCart.length) {
+    document.getElementById("purchaseGSTMode").value = purchaseCart[0].gstMode;
+    alert("GST mode cannot be changed after adding items. Clear the item list first.");
+  }
+});
+
 function loadPurchaseOptions() {
   const supplierSelect = document.getElementById("purchaseSupplier");
   const productSelect = document.getElementById("purchaseProduct");
@@ -1737,8 +1746,11 @@ document.getElementById("addPurchaseItem").addEventListener("click", () => {
     return;
   }
 
-  const taxable = qty * rate;
-  const total = taxable + taxable * gst / 100;
+  const enteredAmount = qty * rate;
+  const gstMode = document.getElementById("purchaseGSTMode").value;
+  const taxable = gstMode === "inclusive" ? enteredAmount / (1 + gst / 100) : enteredAmount;
+  const gstAmount = gstMode === "inclusive" ? enteredAmount - taxable : taxable * gst / 100;
+  const total = taxable + gstAmount;
 
   purchaseCart.push({
     productId: p.id,
@@ -1746,6 +1758,9 @@ document.getElementById("addPurchaseItem").addEventListener("click", () => {
     qty,
     rate,
     gst,
+    gstMode,
+    taxable,
+    gstAmount,
     total
   });
 
@@ -1849,6 +1864,13 @@ const SALES_KEY = "pehnawa_sales_v1";
 let sales = [];
 let salesCart = [];
 
+document.getElementById("salesGSTMode").addEventListener("change", () => {
+  if (salesCart.length) {
+    document.getElementById("salesGSTMode").value = salesCart[0].gstMode;
+    alert("GST mode cannot be changed after adding items. Remove all items first.");
+  }
+});
+
 try {
   sales = JSON.parse(localStorage.getItem(SALES_KEY) || "[]");
   if (!Array.isArray(sales)) sales = [];
@@ -1913,12 +1935,9 @@ function updateSalesTotal() {
     ? Math.max(0, subtotal - discount) / subtotal
     : 0;
 
-  let totalGST = 0;
-
-  salesCart.forEach(item => {
-    const taxable = Number(item.qty) * Number(item.rate);
-    totalGST += taxable * Number(item.gst) / 100;
-  });
+  let totalGST = salesCart.reduce(
+    (sum, item) => sum + Number(item.gstAmount || 0), 0
+  );
 
   totalGST *= factor;
 
@@ -2001,8 +2020,11 @@ document.getElementById("addSalesItem").addEventListener("click", () => {
     return;
   }
 
-  const taxable = qty * rate;
-  const total = taxable + taxable * gst / 100;
+  const enteredAmount = qty * rate;
+  const gstMode = document.getElementById("salesGSTMode").value;
+  const taxable = gstMode === "inclusive" ? enteredAmount / (1 + gst / 100) : enteredAmount;
+  const gstAmount = gstMode === "inclusive" ? enteredAmount - taxable : taxable * gst / 100;
+  const total = taxable + gstAmount;
 
   salesCart.push({
     productId: p.id,
@@ -2010,6 +2032,9 @@ document.getElementById("addSalesItem").addEventListener("click", () => {
     qty,
     rate,
     gst,
+    gstMode,
+    taxable,
+    gstAmount,
     total
   });
 
@@ -2100,10 +2125,9 @@ const discountFactor = itemsSubtotal > 0
   ? Math.max(0, itemsSubtotal - discount) / itemsSubtotal
   : 0;
 
-let totalGST = salesCart.reduce((sum, item) => {
-  const taxable = Number(item.qty) * Number(item.rate);
-  return sum + taxable * Number(item.gst) / 100;
-}, 0);
+let totalGST = salesCart.reduce(
+  (sum, item) => sum + Number(item.gstAmount || 0), 0
+);
 
 totalGST *= discountFactor;
 
@@ -2122,6 +2146,9 @@ customerGSTIN: (customers[Number(document.getElementById("salesCustomer").value)
     invoiceNo,
     date,
     items: [...salesCart],
+    gstMode: document.getElementById("salesGSTMode").value,
+    taxableAmount: salesCart.reduce((sum, item) => sum + Number(item.taxable || 0), 0),
+    gstAmount: totalGST,
     subtotal,
     discount,
     cgst: cgstAmount,
