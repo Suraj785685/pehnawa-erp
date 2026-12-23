@@ -473,10 +473,45 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
   .panel { padding:15px; }
   .profile-name { display:none; }
 }
+
+/* Suraj ERP Supabase authentication gate */
+#surajAuthGate{position:fixed;inset:0;z-index:99999;background:#f3f5fb;display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto;font-family:Arial,sans-serif}
+#surajAuthCard{width:min(100%,460px);background:#fff;border:1px solid #e4e8f0;border-radius:18px;padding:24px;box-shadow:0 12px 40px rgba(20,35,70,.12)}
+#surajAuthCard h1{margin:0 0 6px;color:#172554;font-size:25px}#surajAuthCard p{color:#64748b;line-height:1.5;font-size:14px}
+#surajAuthCard label{display:block;font-size:13px;font-weight:600;margin:13px 0 6px;color:#334155}
+#surajAuthCard input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font-size:15px}
+#surajAuthCard button{padding:12px 15px;border:0;border-radius:9px;background:#3157d5;color:#fff;font-weight:700;margin:12px 7px 0 0;cursor:pointer}
+#surajAuthCard button.secondary{background:#e8edff;color:#2546ad}#surajAuthStatus{min-height:22px;font-size:13px;color:#334155;white-space:pre-wrap}
+#surajAuthGate .auth-hidden{display:none!important}
+
 </style>
 </head>
 <body>
-<div class="app">
+
+<div id="surajAuthGate">
+ <div id="surajAuthCard">
+  <h1>Suraj ERP</h1>
+  <p>Sign in to your workspace, or create a new company account.</p>
+  <div id="surajAuthForms">
+   <label for="surajAuthEmail">Email</label><input id="surajAuthEmail" type="email" autocomplete="email" placeholder="name@company.com">
+   <label for="surajAuthPassword">Password</label><input id="surajAuthPassword" type="password" autocomplete="current-password" placeholder="At least 8 characters">
+   <button id="surajLoginBtn" type="button">Login</button><button id="surajSignupBtn" class="secondary" type="button">Create account</button>
+  </div>
+  <div id="surajCompanyForm" class="auth-hidden">
+   <h3>Set up your company</h3>
+   <label for="surajCompanyName">Company name</label><input id="surajCompanyName" placeholder="Your business name">
+   <label for="surajCompanySlug">Company short ID (no spaces)</label><input id="surajCompanySlug" placeholder="your-business">
+   <label for="surajBranchName">First branch name</label><input id="surajBranchName" placeholder="Main Branch">
+   <label for="surajBranchCode">Branch code</label><input id="surajBranchCode" placeholder="HO">
+   <label for="surajBranchAddress">Branch address (optional)</label><input id="surajBranchAddress" placeholder="City, State">
+   <button id="surajCreateCompanyBtn" type="button">Create company</button>
+  </div>
+  <div id="surajAuthStatus" role="status" aria-live="polite"></div>
+  <p style="font-size:12px">Note: Authentication is connected. Existing ERP modules still use this browser's local storage; cloud data migration and company-wise module security are not yet implemented.</p>
+ </div>
+</div>
+
+<div class="app" id="surajErpApp" style="display:none">
   <aside class="sidebar" id="sidebar">
     <div class="brand">PEHNAWA <small>ENTERPRISE ERP</small></div>
     <div class="nav-label">WORKSPACE</div>
@@ -510,7 +545,7 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
         <button class="menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
         <div class="company">Workspace / <strong id="crumb">Dashboard</strong></div>
       </div>
-      <div class="profile"><span class="avatar">P</span><span class="profile-name">Pehnawa Admin</span></div>
+      <div class="profile"><span class="avatar">P</span><span class="profile-name">Pehnawa Admin</span><button type="button" id="surajLogoutBtn" style="margin-left:12px;padding:8px 12px;border:1px solid #d7dce5;border-radius:8px;background:#fff;color:#243047;font-weight:600;cursor:pointer">Logout</button></div>
     </header>
 
     <div class="content">
@@ -1320,7 +1355,98 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
     </div>
   </main>
 </div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
+// Suraj ERP authentication connection. Publishable key is intended for browser use;
+// database access must still be protected by correct RLS policies.
+(function initSurajAuth(){
+  const PROJECT_URL = 'https://erglgptaoewggybsdyxb.supabase.co';
+  const PUBLISHABLE_KEY = 'sb_publishable_nIvSP8KRtMtm760GlpgdQA_EUTfZewR';
+  const gate = document.getElementById('surajAuthGate');
+  const app = document.getElementById('surajErpApp');
+  const status = document.getElementById('surajAuthStatus');
+  const forms = document.getElementById('surajAuthForms');
+  const companyForm = document.getElementById('surajCompanyForm');
+  if (!window.supabase || !window.supabase.createClient) {
+    status.textContent = 'Supabase library load nahi hui. Internet connection check karke page reload karein.';
+    return;
+  }
+  const client = window.supabase.createClient(PROJECT_URL, PUBLISHABLE_KEY);
+  let currentUser = null;
+  const logoutBtn = document.getElementById('surajLogoutBtn');
+  if (logoutBtn) logoutBtn.addEventListener('click', async () => {
+    logoutBtn.disabled = true;
+    logoutBtn.textContent = 'Logging out...';
+    const { error } = await client.auth.signOut();
+    if (error) {
+      logoutBtn.disabled = false;
+      logoutBtn.textContent = 'Logout';
+      alert('Logout nahi hua: ' + error.message);
+      return;
+    }
+    currentUser = null;
+    app.style.display = 'none';
+    gate.style.display = 'flex';
+    forms.classList.remove('auth-hidden');
+    companyForm.classList.add('auth-hidden');
+    document.getElementById('surajAuthPassword').value = '';
+    showStatus('Aap successfully logout ho gaye.');
+    logoutBtn.disabled = false;
+    logoutBtn.textContent = 'Logout';
+  });
+  const val = id => document.getElementById(id).value.trim();
+  const showStatus = msg => { status.textContent = msg; };
+  async function afterLogin(user){
+    currentUser = user;
+    const { data, error } = await client.from('company_members').select('id,company_id,role').eq('user_id', user.id).limit(1);
+    if (error) { showStatus('Company access check failed: ' + error.message); return; }
+    if (!data || data.length === 0) {
+      forms.classList.add('auth-hidden'); companyForm.classList.remove('auth-hidden');
+      showStatus('Login successful. Ab apni company aur first branch create karein.');
+      return;
+    }
+    gate.style.display = 'none'; app.style.display = '';
+    const profileName = document.querySelector('.profile-name');
+    if (profileName) profileName.textContent = user.email || 'User';
+  }
+  document.getElementById('surajLoginBtn').addEventListener('click', async () => {
+    showStatus('Logging in...');
+    const email = val('surajAuthEmail'), password = document.getElementById('surajAuthPassword').value;
+    if (!email || !password) { showStatus('Email aur password dono bharein.'); return; }
+    const { data, error } = await client.auth.signInWithPassword({email, password});
+    if (error) { showStatus(error.message); return; }
+    await afterLogin(data.user);
+  });
+  document.getElementById('surajSignupBtn').addEventListener('click', async () => {
+    showStatus('Creating account...');
+    const email = val('surajAuthEmail'), password = document.getElementById('surajAuthPassword').value;
+    if (!email || password.length < 8) { showStatus('Valid email aur kam se kam 8-character password bharein.'); return; }
+    const { data, error } = await client.auth.signUp({email, password});
+    if (error) { showStatus(error.message); return; }
+    if (data.session && data.user) { await afterLogin(data.user); }
+    else { showStatus('Account created. Email inbox mein confirmation link kholein. Confirm hone ke baad yahan login karein.'); }
+  });
+  document.getElementById('surajCreateCompanyBtn').addEventListener('click', async () => {
+    if (!currentUser) { showStatus('Pehle login karein.'); return; }
+    const company_name=val('surajCompanyName'), company_slug=val('surajCompanySlug').toLowerCase().replace(/[^a-z0-9-]/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,''), branch_name=val('surajBranchName'), branch_code=val('surajBranchCode').toUpperCase(), branch_address=val('surajBranchAddress') || null;
+    if (!company_name || !company_slug || !branch_name || !branch_code) { showStatus('Company name, short ID, branch name aur branch code zaroori hain.'); return; }
+    showStatus('Creating company...');
+    const { data, error } = await client.rpc('register_company', {
+      p_company_name: company_name, p_company_slug: company_slug,
+      p_branch_name: branch_name, p_branch_code: branch_code,
+      p_branch_address: branch_address
+    });
+    if (error) { showStatus('Company create nahi hui: ' + error.message); return; }
+    showStatus('Company successfully created. Opening ERP...');
+    gate.style.display = 'none'; app.style.display = '';
+    const profileName = document.querySelector('.profile-name');
+    if (profileName) profileName.textContent = currentUser.email || 'Owner';
+  });
+  client.auth.getSession().then(({data,error}) => {
+    if (error) { showStatus(error.message); return; }
+    if (data.session && data.session.user) afterLogin(data.session.user);
+  });
+})();
   const COMPANY_KEY = "suraj_erp_company_v1";
 
 let company = {};
