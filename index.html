@@ -545,7 +545,7 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
         <button class="menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
         <div class="company">Workspace / <strong id="crumb">Dashboard</strong></div>
       </div>
-      <div class="profile"><span class="avatar">P</span><span class="profile-name">Pehnawa Admin</span><button type="button" id="surajLogoutBtn" style="margin-left:12px;padding:8px 12px;border:1px solid #d7dce5;border-radius:8px;background:#fff;color:#243047;font-weight:600;cursor:pointer">Logout</button></div>
+      <div class="profile"><span style="display:flex;gap:6px;align-items:center;margin-right:8px"><select id="surajCompanySelect" aria-label="Select company" style="max-width:150px;padding:7px;border:1px solid #d7dce5;border-radius:7px;background:#fff;font-size:12px"><option>Loading…</option></select><select id="surajBranchSelect" aria-label="Select branch" style="max-width:130px;padding:7px;border:1px solid #d7dce5;border-radius:7px;background:#fff;font-size:12px"><option>Branch…</option></select></span><span class="avatar">P</span><span class="profile-name">Pehnawa Admin</span><button type="button" id="surajLogoutBtn" style="margin-left:12px;padding:8px 12px;border:1px solid #d7dce5;border-radius:8px;background:#fff;color:#243047;font-weight:600;cursor:pointer">Logout</button></div>
     </header>
 
     <div class="content">
@@ -1372,7 +1372,14 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
     return;
   }
   const client = window.supabase.createClient(PROJECT_URL, PUBLISHABLE_KEY);
+  // Shared, read-only workspace context for later cloud modules.
+  window.surajSupabase = client;
+  window.surajContext = { userId: null, companyId: null, branchId: null, role: null };
   let currentUser = null;
+  const companySelect = document.getElementById('surajCompanySelect');
+  const branchSelect = document.getElementById('surajBranchSelect');
+  let workspaceCompanies = [];
+  let workspaceMemberships = [];
   const logoutBtn = document.getElementById('surajLogoutBtn');
   if (logoutBtn) logoutBtn.addEventListener('click', async () => {
     logoutBtn.disabled = true;
@@ -1385,6 +1392,9 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
       return;
     }
     currentUser = null;
+    window.surajContext = { userId: null, companyId: null, branchId: null, role: null };
+    if (companySelect) companySelect.innerHTML = '<option value="">No company</option>';
+    if (branchSelect) branchSelect.innerHTML = '<option value="">No branch</option>';
     app.style.display = 'none';
     gate.style.display = 'flex';
     forms.classList.remove('auth-hidden');
@@ -1396,19 +1406,53 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
   });
   const val = id => document.getElementById(id).value.trim();
   const showStatus = msg => { status.textContent = msg; };
-  async function afterLogin(user){
+  async function loadWorkspaceBranches(companyId, preferredBranchId = null){
+    const membership = workspaceMemberships.find(m => m.company_id === companyId);
+    const { data: branches, error } = await client.from('branches').select('id,name,code').eq('company_id', companyId).eq('is_active', true).order('name');
+    if (error) { showStatus('Branch list load nahi hui: ' + error.message); return; }
+    if (!branches || branches.length === 0) { showStatus('Is company ke liye active branch nahi mili. Admin se branch setup karwayein.'); return; }
+    branchSelect.innerHTML = '';
+    branches.forEach(b => { const o=document.createElement('option'); o.value=b.id; o.textContent=b.name + (b.code ? ' ('+b.code+')' : ''); branchSelect.appendChild(o); });
+    const branchId = branches.some(b => b.id === preferredBranchId) ? preferredBranchId : branches[0].id;
+    branchSelect.value = branchId;
+    window.surajContext.companyId = companyId;
+    window.surajContext.branchId = branchId;
+    window.surajContext.role = membership?.role || null;
+    companySelect.value = companyId;
+    showStatus('Workspace ready. Company aur branch select karke kaam karein.');
+  }
+  async function openWorkspace(user, preferredCompanyId = null){
     currentUser = user;
-    const { data, error } = await client.from('company_members').select('id,company_id,role').eq('user_id', user.id).limit(1);
-    if (error) { showStatus('Company access check failed: ' + error.message); return; }
-    if (!data || data.length === 0) {
+    const { data: memberships, error: memberError } = await client.from('company_members').select('company_id,role').eq('user_id', user.id);
+    if (memberError) { showStatus('Company access check failed: ' + memberError.message); return; }
+    if (!memberships || memberships.length === 0) {
       forms.classList.add('auth-hidden'); companyForm.classList.remove('auth-hidden');
       showStatus('Login successful. Ab apni company aur first branch create karein.');
       return;
     }
-    gate.style.display = 'none'; app.style.display = '';
+    workspaceMemberships = memberships;
+    const companyIds = [...new Set(memberships.map(m => m.company_id))];
+    const { data: companies, error: companyError } = await client.from('companies').select('id,name').in('id', companyIds);
+    if (companyError) { showStatus('Company list load nahi hui: ' + companyError.message); return; }
+    workspaceCompanies = companies || [];
+    companySelect.innerHTML = '';
+    workspaceCompanies.forEach(c => { const o=document.createElement('option'); o.value=c.id; o.textContent=c.name; companySelect.appendChild(o); });
+    const selectedCompanyId = companyIds.includes(preferredCompanyId) ? preferredCompanyId : companyIds[0];
+    companySelect.value = selectedCompanyId;
     const profileName = document.querySelector('.profile-name');
     if (profileName) profileName.textContent = user.email || 'User';
+    gate.style.display = 'none'; app.style.display = '';
+    await loadWorkspaceBranches(selectedCompanyId);
   }
+  companySelect.addEventListener('change', async () => {
+    if (companySelect.value) await loadWorkspaceBranches(companySelect.value);
+  });
+  branchSelect.addEventListener('change', () => {
+    if (!branchSelect.value) return;
+    window.surajContext.branchId = branchSelect.value;
+    showStatus('Active branch changed.');
+  });
+  async function afterLogin(user){ await openWorkspace(user); }
   document.getElementById('surajLoginBtn').addEventListener('click', async () => {
     showStatus('Logging in...');
     const email = val('surajAuthEmail'), password = document.getElementById('surajAuthPassword').value;
@@ -1438,9 +1482,7 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
     });
     if (error) { showStatus('Company create nahi hui: ' + error.message); return; }
     showStatus('Company successfully created. Opening ERP...');
-    gate.style.display = 'none'; app.style.display = '';
-    const profileName = document.querySelector('.profile-name');
-    if (profileName) profileName.textContent = currentUser.email || 'Owner';
+    await openWorkspace(currentUser, data.company_id);
   });
   client.auth.getSession().then(({data,error}) => {
     if (error) { showStatus(error.message); return; }
