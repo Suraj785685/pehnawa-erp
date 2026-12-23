@@ -545,7 +545,7 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
         <button class="menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
         <div class="company">Workspace / <strong id="crumb">Dashboard</strong></div>
       </div>
-      <div class="profile"><span class="avatar">P</span><span class="profile-name">Pehnawa Admin</span></div>
+      <div class="profile"><span class="avatar">P</span><span class="profile-name">Pehnawa Admin</span><button type="button" id="surajLogoutBtn" style="margin-left:12px;padding:8px 12px;border:1px solid #d7dce5;border-radius:8px;background:#fff;color:#243047;font-weight:600;cursor:pointer">Logout</button></div>
     </header>
 
     <div class="content">
@@ -1373,6 +1373,27 @@ th, td { padding:14px 12px; border-bottom:1px solid var(--line); }
   }
   const client = window.supabase.createClient(PROJECT_URL, PUBLISHABLE_KEY);
   let currentUser = null;
+  const logoutBtn = document.getElementById('surajLogoutBtn');
+  if (logoutBtn) logoutBtn.addEventListener('click', async () => {
+    logoutBtn.disabled = true;
+    logoutBtn.textContent = 'Logging out...';
+    const { error } = await client.auth.signOut();
+    if (error) {
+      logoutBtn.disabled = false;
+      logoutBtn.textContent = 'Logout';
+      alert('Logout nahi hua: ' + error.message);
+      return;
+    }
+    currentUser = null;
+    app.style.display = 'none';
+    gate.style.display = 'flex';
+    forms.classList.remove('auth-hidden');
+    companyForm.classList.add('auth-hidden');
+    document.getElementById('surajAuthPassword').value = '';
+    showStatus('Aap successfully logout ho gaye.');
+    logoutBtn.disabled = false;
+    logoutBtn.textContent = 'Logout';
+  });
   const val = id => document.getElementById(id).value.trim();
   const showStatus = msg => { status.textContent = msg; };
   async function afterLogin(user){
